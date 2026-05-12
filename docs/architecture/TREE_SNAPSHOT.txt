@@ -1,0 +1,75 @@
+Monster AI Bot — Project Structure
+Last updated: Phase 0 Complete
+=====================================
+
+monster_ai_bot/
+│
+├── contracts/                         ← Foundation. Zero external dependencies.
+│   ├── __init__.py
+│   ├── clock.py                       SystemClock, LiveClock, ReplayClock
+│   ├── enums.py                       SystemMode, EventPriority, TradeDirection, ...
+│   ├── errors.py                      Error taxonomy (6 types, recoverable flag)
+│   └── models.py                      MonsterEvent, TradeSignal, ExecutableTrade, ...
+│
+├── core/                              ← Business logic. Imports contracts only.
+│   ├── event_bus.py                   Async pub/sub router
+│   ├── decision_engine.py             Signal → ExecutableIntent
+│   ├── risk_engine.py                 ExecutableIntent → ExecutableTrade (or reject)
+│   ├── execution_engine.py            Execute only. Retry + idempotency.
+│   └── idempotency_service.py         Duplicate order prevention
+│
+├── agents/                            ← Stateless. Event Bus only. No direct module calls.
+│   └── trading_agent.py               EMA cross strategy (Phase 0)
+│
+├── adapters/
+│   ├── interfaces/
+│   │   └── trading_adapter.py         TradingAdapterInterface (ABC)
+│   ├── paper_trading_adapter.py       Phase 0 simulated execution ✅
+│   └── _placeholders/                 (future adapters — not built yet)
+│       ├── freqtrade_adapter.py       Phase 2
+│       ├── ollama_adapter.py          Phase 2
+│       └── openai_adapter.py          Phase 3
+│
+├── memory/                            ← Phase 1 (not built)
+│   ├── memory_system.py
+│   └── schema.py
+│
+├── config/                            ← Phase 1 (not built)
+│   ├── loader.py
+│   ├── schema.py
+│   └── config.yaml
+│
+├── observability/                     ← Phase 1 (not built)
+│   ├── logger.py
+│   └── metrics.py
+│
+├── api/                               ← Phase 2 (not built)
+│   └── main.py
+│
+├── tests/
+│   ├── unit/
+│   │   └── core/                      ← Phase 1 (not built)
+│   ├── integration/
+│   │   └── test_full_pipeline.py      ✅ PASSES — full pipeline end-to-end
+│   ├── replay/                        ← Phase 1 (not built)
+│   └── contract/                      ← Phase 1 (not built)
+│
+├── docs/
+│   └── architecture/
+│       ├── SYSTEM_OVERVIEW.md         What this project is and is not
+│       ├── ARCHITECTURE_RULES.md      Rules that never change
+│       ├── EVENT_FLOW.md              Official pipeline + event registry
+│       ├── CONTRACTS_REFERENCE.md     All models, enums, errors, priorities
+│       ├── CURRENT_STATE.md           Living doc — updated every session
+│       └── TREE_SNAPSHOT.txt          This file
+│
+├── main.py                            ← Phase 1 (not built)
+├── bootstrap.py                       ← Phase 1 (not built)
+├── container.py                       ← Phase 1 (not built)
+├── lifecycle_manager.py               ← Phase 1 (not built)
+├── .env.example                       ← Phase 1 (not built)
+├── requirements.txt                   ← Phase 1 (not built)
+└── docker-compose.yml                 ← Phase 2 (not built)
+
+=====================================
+STATUS: Phase 0 ✅ | Phase 1 🔄 | Phase 2–5 ⏳

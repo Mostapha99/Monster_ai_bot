@@ -1,0 +1,62 @@
+# Changelog — Monster AI Bot
+
+## Format
+Each entry: What changed, why, and what it affects.
+Versions follow: `Phase.Session.Fix` (e.g. `0.2.1`)
+
+---
+
+## [0.1.0] — Phase 0, Session 1 — Architecture & Planning
+
+### Established
+- Full architecture design: Event-Driven + Adapter Pattern + Modular Monolith
+- Module specs (B1): 8 modules with contracts, event flows, failure modes
+- Contracts layer (B2): typed models, error taxonomy, event priorities, idempotency rules, system modes, clock authority
+- Operational architecture (B3): startup order, graceful shutdown, health system, observability, config hierarchy, dependency graph
+- Folder topology (C): lean structure, import boundaries, DI layout, test topology, config loading strategy, package rules
+
+### Decisions Made
+- See DECISIONS.md: ADR-001 through ADR-012
+
+---
+
+## [0.2.0] — Phase 0, Session 2 — Walking Skeleton
+
+### Added
+- `contracts/enums.py` — SystemMode, EventPriority, TradeDirection, HealthStatus, ExecutionStatus
+- `contracts/clock.py` — SystemClock interface, LiveClock, ReplayClock
+- `contracts/errors.py` — 6-type error taxonomy with `recoverable` flag
+- `contracts/models.py` — MonsterEvent, MarketTick, TradeSignal, ExecutableIntent, ExecutableTrade, OrderResult
+- `core/event_bus.py` — Async pub/sub, priority-aware, handler crash isolation
+- `core/decision_engine.py` — TradeSignal → ExecutableIntent, confidence threshold
+- `core/risk_engine.py` — Deterministic transform + veto, rule-based, no AI
+- `core/execution_engine.py` — Execute only, 3× retry with exponential backoff
+- `core/idempotency_service.py` — In-memory duplicate prevention
+- `agents/trading_agent.py` — EMA cross strategy, single strategy, stateless
+- `adapters/interfaces/trading_adapter.py` — TradingAdapterInterface (ABC)
+- `adapters/paper_trading_adapter.py` — Simulated execution, no real exchange
+- `tests/integration/test_full_pipeline.py` — Full end-to-end pipeline test ✅
+- `docs/architecture/` — SYSTEM_OVERVIEW, ARCHITECTURE_RULES, EVENT_FLOW, CONTRACTS_REFERENCE, CURRENT_STATE, TREE_SNAPSHOT
+
+### Verified
+- Full pipeline passes: `market_tick → signal → intent → trade → paper_order`
+- `trace_id` propagates correctly from tick to final execution event
+- handler crash in EventBus does not propagate to other handlers
+
+### Known Issues Added
+- `stop_loss/take_profit` uses `proposed_size` (confidence, 0–1) as price proxy — not real price
+- Idempotency has no TTL — acceptable for Phase 0, must fix before LIVE
+- No `config.yaml` yet — Risk Engine uses hardcoded defaults
+
+---
+
+## [Unreleased] — Phase 1 — Planned
+
+### To Add
+- Memory System (SQLite, event-driven writes)
+- Config layer (`.env` + `config.yaml` + Pydantic validation)
+- Bootstrap + Lifecycle Manager (startup order, graceful shutdown)
+- Structured JSON logger (replace `logging.basicConfig`)
+- Metrics (counters + latency)
+- Unit tests: Risk Engine, Decision Engine, Execution Engine
+- `requirements.txt`, `.env.example`
