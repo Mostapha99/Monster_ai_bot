@@ -24,6 +24,7 @@ class EventBus:
     def __init__(self) -> None:
         self._subscribers: dict[str, list[Handler]] = defaultdict(list)
         self._wildcard: list[Handler] = []
+        self._seen_ids: set = set()   # defense layer 1: drop duplicate event.id
 
     def subscribe(self, event_type: str, handler: Handler) -> None:
         """Subscribe to a specific event type."""
@@ -37,9 +38,14 @@ class EventBus:
     async def publish(self, event: MonsterEvent) -> None:
         """
         Publish event to all subscribers.
+        Defense layer 1: duplicate event.id → drop silently.
         CRITICAL priority events are awaited immediately.
         Failures in one handler never crash others.
         """
+        if event.id in self._seen_ids:
+            log.debug("duplicate_event_dropped event_id=%s type=%s", event.id, event.type)
+            return
+        self._seen_ids.add(event.id)
         handlers = self._subscribers.get(event.type, []) + self._wildcard
 
         if not handlers:

@@ -105,10 +105,11 @@ class RiskEngine:
         stop_loss   = price * 0.98    # 2% stop
         take_profit = price * 1.04    # 4% target
 
-        key = (
-            f"{intent.symbol}-{intent.intent_id}"
-            f"-{intent.timestamp.strftime('%Y%m%d%H%M')}"
-        )
+        # Defense layer 2: key based on signal CONTENT, not UUID
+        # Same symbol + direction + strategy + minute window = same key
+        minute = intent.timestamp.strftime("%Y%m%d%H%M")
+        direction_str = intent.direction.value
+        key = f"{intent.symbol}-{direction_str}-{minute}"
 
         return ExecutableTrade(
             intent_id=intent.intent_id,
