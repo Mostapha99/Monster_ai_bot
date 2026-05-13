@@ -1,3 +1,28 @@
+
+## [0.4.0] — Phase 1.1 — Observability
+
+### Added
+- `observability/logger.py` — StructuredFormatter (JSON), BoundLogger, trace_id propagation, setup_logging()
+- `observability/metrics.py` — Counter, LatencyMetric, Metrics, MetricName registry, measure() context manager
+- `core/health_monitor.py` — periodic checks, HEALTHY/DEGRADED/CRITICAL/OFFLINE, kill_switch on CRITICAL
+- Metrics injected into DecisionEngine, RiskEngine, ExecutionEngine
+- HealthMonitor wired in Container + Lifecycle
+- `tests/integration/test_observability.py` — 18 tests
+
+## [0.5.0] — Phase 1.2 — Replay + Determinism
+
+### Added
+- `contracts/clock.py` — ReplayClock improved: advance_to(), snapshot(), from_snapshot(), timezone validation
+- `replay/historical_loader.py` — HistoricalLoader: synthetic, JSON, CSV, list sources
+- `replay/replay_session.py` — ReplaySession: deterministic, ReplayResult, clock-controlled time
+- `tests/replay/test_replay_session.py` — 11 tests (determinism verified across 3 identical runs)
+
+### Verified
+- Same input → identical ReplayResult across 3 independent runs
+- ReplayClock.advance_to() rejects past timestamps
+- Naive datetime rejected (timezone required)
+- LiveClock rejected by ReplaySession
+
 # Changelog — Monster AI Bot
 
 ## Format

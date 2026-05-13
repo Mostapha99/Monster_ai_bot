@@ -4,7 +4,7 @@
 ---
 
 ## Last Updated
-Session 2 — Phase 0 Complete
+Session 5 — Phase 1.2 Complete (Replay + Determinism)
 
 ---
 
@@ -46,6 +46,31 @@ Session 2 — Phase 0 Complete
 - `TREE_SNAPSHOT.txt`
 
 ---
+
+## ✅ Also Built (Phase 1.1 + 1.2)
+
+### observability/
+- `logger.py` — StructuredFormatter (JSON), BoundLogger, trace_id propagation
+- `metrics.py` — Counters, LatencyMetric, measure() context manager, snapshot()
+
+### core/health_monitor.py
+- HEALTHY → DEGRADED → CRITICAL transitions
+- Blocking module failure → CRITICAL + kill_switch_event
+- 3 consecutive execution failures → CRITICAL
+- risk_alert_event → CRITICAL
+
+### replay/
+- `historical_loader.py` — synthetic + JSON + CSV + list loaders
+- `replay_session.py` — deterministic replay, ReplayResult, clock-controlled
+
+### contracts/clock.py (improved)
+- `advance_to()`, `snapshot()`, `from_snapshot()`
+- timezone validation, tick_count tracking
+
+### tests/
+- `test_observability.py` — 18 tests
+- `tests/replay/test_replay_session.py` — 11 tests
+- **Total: 60 tests — all green**
 
 ## 🔄 In Progress
 Nothing currently in progress.

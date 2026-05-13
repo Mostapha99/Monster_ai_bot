@@ -72,4 +72,10 @@ monster_ai_bot/
 └── docker-compose.yml                 ← Phase 2 (not built)
 
 =====================================
-STATUS: Phase 0 ✅ | Phase 1 🔄 | Phase 2–5 ⏳
+STATUS: Phase 0 ✅ | Phase 1 ✅ | Phase 2 🔄 | Phase 3–5 ⏳
+
+Phase 1 modules:
+  observability/ logger.py metrics.py
+  core/ health_monitor.py
+  replay/ historical_loader.py replay_session.py
+  tests/ test_observability.py tests/replay/test_replay_session.py
