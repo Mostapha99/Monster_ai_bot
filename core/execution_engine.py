@@ -10,6 +10,7 @@ from contracts.enums import EventPriority, ExecutionStatus, TradeDirection
 from contracts.errors import DuplicateExecutionError
 from contracts.models import ExecutableTrade, MonsterEvent
 from core.event_bus import EventBus
+from observability.metrics import Metrics, MetricName
 from core.idempotency_service import IdempotencyService
 
 log = logging.getLogger(__name__)
@@ -30,11 +31,13 @@ class ExecutionEngine:
         adapter: TradingAdapterInterface,
         idempotency: IdempotencyService,
         clock: SystemClock,
+        metrics: Metrics | None = None,
     ) -> None:
         self._bus         = event_bus
         self._adapter     = adapter
         self._idempotency = idempotency
         self._clock       = clock
+        self._metrics     = metrics or Metrics()
 
         self._bus.subscribe("executable_trade_event", self._on_trade)
 
@@ -45,11 +48,13 @@ class ExecutionEngine:
             self._idempotency.check_and_register(trade)
         except DuplicateExecutionError as exc:
             log.warning("duplicate_trade_dropped key=%s", trade.idempotency_key)
+            self._metrics.increment(MetricName.DUPLICATES_PREVENTED)
             return
 
         result = await self._execute_with_retry(trade)
 
         if result.status in (ExecutionStatus.PLACED, ExecutionStatus.SIMULATED):
+            self._metrics.increment(MetricName.EXECUTIONS_PLACED)
             log.info(
                 "execution_success order_id=%s symbol=%s",
                 result.order_id, trade.symbol,
@@ -69,6 +74,7 @@ class ExecutionEngine:
                 memory=True,
             ))
         else:
+            self._metrics.increment(MetricName.EXECUTIONS_FAILED)
             log.error("execution_failed symbol=%s error=%s", trade.symbol, result.error)
             await self._bus.publish(MonsterEvent(
                 type="execution_order_failed_event",

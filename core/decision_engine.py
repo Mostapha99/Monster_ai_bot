@@ -9,6 +9,7 @@ from contracts.models import (
     TradeSignal,
 )
 from core.event_bus import EventBus
+from observability.metrics import Metrics, MetricName
 
 log = logging.getLogger(__name__)
 
@@ -22,9 +23,10 @@ class DecisionEngine:
     Risk Engine transforms intent into ExecutableTrade.
     """
 
-    def __init__(self, event_bus: EventBus, clock: SystemClock) -> None:
+    def __init__(self, event_bus: EventBus, clock: SystemClock, metrics: Metrics | None = None) -> None:
         self._bus = event_bus
         self._clock = clock
+        self._metrics = metrics or Metrics()
         self._bus.subscribe("trade_signal_generated_event", self._on_signal)
 
     async def _on_signal(self, event: MonsterEvent) -> None:
@@ -60,6 +62,7 @@ class DecisionEngine:
             timestamp=self._clock.now(),
         )
 
+        self._metrics.increment(MetricName.DECISIONS_APPROVED)
         log.info(
             "decision_approved symbol=%s direction=%s confidence=%.2f",
             intent.symbol, intent.direction.value, intent.confidence,

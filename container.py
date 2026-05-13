@@ -11,6 +11,8 @@ from agents.trading_agent import TradingAgent
 from adapters.interfaces.trading_adapter import TradingAdapterInterface
 from adapters.paper_trading_adapter import PaperTradingAdapter
 from memory.memory_system import MemorySystem
+from observability.metrics import Metrics
+from core.health_monitor import HealthMonitor
 
 
 class Container:
@@ -35,6 +37,8 @@ class Container:
         self.event_bus = EventBus()
         self.memory = MemorySystem(event_bus=self.event_bus)
         self.idempotency = IdempotencyService()
+        self.metrics = Metrics()
+        self.health_monitor = HealthMonitor(event_bus=self.event_bus, clock=self.clock, metrics=self.metrics)
 
         # 3. Adapters — always via interface
         self.trading_adapter: TradingAdapterInterface = self._build_trading_adapter()
@@ -51,16 +55,19 @@ class Container:
             event_bus=self.event_bus,
             clock=self.clock,
             config=risk_cfg,
+            metrics=self.metrics,
         )
         self.decision_engine = DecisionEngine(
             event_bus=self.event_bus,
             clock=self.clock,
+            metrics=self.metrics,
         )
         self.execution_engine = ExecutionEngine(
             event_bus=self.event_bus,
             adapter=self.trading_adapter,
             idempotency=self.idempotency,
             clock=self.clock,
+            metrics=self.metrics,
         )
 
         # 5. Agents

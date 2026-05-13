@@ -12,6 +12,7 @@ from contracts.models import (
     MonsterEvent,
 )
 from core.event_bus import EventBus
+from observability.metrics import Metrics, MetricName
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +38,12 @@ class RiskEngine:
         event_bus: EventBus,
         clock: SystemClock,
         config: RiskConfig | None = None,
+        metrics: Metrics | None = None,
     ) -> None:
         self._bus = event_bus
         self._clock = clock
         self._cfg = config or RiskConfig()
+        self._metrics = metrics or Metrics()
         self._open_trades: int = 0
         self._daily_loss: float = 0.0
 
@@ -54,6 +57,7 @@ class RiskEngine:
             trade = self._transform(intent)
         except RiskViolationError as exc:
             log.warning("risk_rejected reason=%s", exc.message)
+            self._metrics.increment(MetricName.RISK_REJECTED)
             await self._bus.publish(MonsterEvent(
                 type="risk_rejected_event",
                 source="risk_engine",
@@ -65,6 +69,7 @@ class RiskEngine:
             ))
             return
 
+        self._metrics.increment(MetricName.RISK_APPROVED)
         log.info(
             "risk_approved symbol=%s direction=%s size=%s",
             trade.symbol, trade.direction, trade.size,

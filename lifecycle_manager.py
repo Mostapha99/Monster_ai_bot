@@ -31,6 +31,7 @@ class LifecycleManager:
     async def start(self) -> None:
         log.info("lifecycle_starting mode=%s", self._c.config.system.mode.value)
         self._c.memory.start()   # blocking — DB must open before events flow
+        self._c.health_monitor.start()
 
         await self._check_adapter_health()   # non-blocking adapters log warning only
         await self._mark_ready()
@@ -109,6 +110,7 @@ class LifecycleManager:
 
         # Stage 5: disconnect adapters
         log.info("shutdown_stage=5 action=shutdown_adapters")
+        self._c.health_monitor.stop()
 
         # Stage 6: done
         log.info("shutdown_stage=6 action=offline")
