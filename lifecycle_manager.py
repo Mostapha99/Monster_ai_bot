@@ -30,6 +30,7 @@ class LifecycleManager:
 
     async def start(self) -> None:
         log.info("lifecycle_starting mode=%s", self._c.config.system.mode.value)
+        self._c.memory.start()   # blocking — DB must open before events flow
 
         await self._check_adapter_health()   # non-blocking adapters log warning only
         await self._mark_ready()
@@ -99,8 +100,9 @@ class LifecycleManager:
         log.info("shutdown_stage=2 action=finish_active_executions timeout=%ds", SHUTDOWN_EXECUTION_TIMEOUT)
         await asyncio.sleep(0)  # yield to let in-flight handlers complete
 
-        # Stage 3: flush memory queue (placeholder — Memory System Phase 1)
+        # Stage 3: flush memory queue
         log.info("shutdown_stage=3 action=flush_memory")
+        self._c.memory.stop()
 
         # Stage 4: persist critical state (placeholder)
         log.info("shutdown_stage=4 action=persist_state")

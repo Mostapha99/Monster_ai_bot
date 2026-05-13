@@ -10,6 +10,7 @@ from core.execution_engine import ExecutionEngine
 from agents.trading_agent import TradingAgent
 from adapters.interfaces.trading_adapter import TradingAdapterInterface
 from adapters.paper_trading_adapter import PaperTradingAdapter
+from memory.memory_system import MemorySystem
 
 
 class Container:
@@ -32,6 +33,7 @@ class Container:
 
         # 2. Infrastructure
         self.event_bus = EventBus()
+        self.memory = MemorySystem(event_bus=self.event_bus)
         self.idempotency = IdempotencyService()
 
         # 3. Adapters — always via interface
