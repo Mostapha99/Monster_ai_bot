@@ -2,53 +2,62 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from contracts.clock import SystemClock
 from contracts.enums import EventPriority, TradeDirection
 from contracts.errors import RiskViolationError
-from contracts.models import (
-    ExecutableIntent,
-    ExecutableTrade,
-    MonsterEvent,
-)
+from contracts.models import ExecutableIntent, ExecutableTrade, MonsterEvent
 from core.event_bus import EventBus
 from observability.metrics import Metrics, MetricName
+from portfolio.portfolio_state import PortfolioState
 
 log = logging.getLogger(__name__)
 
 
 @dataclass
 class RiskConfig:
-    max_position_pct: float = 0.02    # 2% of portfolio
-    max_daily_loss_pct: float = 0.05  # 5%
-    max_open_trades: int = 3
-    min_confidence: float = 0.65
-    portfolio_value: float = 1000.0   # PAPER mode starting value
+    max_position_pct:   float = 0.02
+    max_daily_loss_pct: float = 0.05
+    max_open_trades:    int   = 3
+    min_confidence:     float = 0.65
+    portfolio_value:    float = 1000.0
+    cooldown_after_loss_min: int = 30
 
 
 class RiskEngine:
     """
-    Deterministic. Rule-based. Strict. No AI reasoning.
+    Deterministic. Rule-based. No AI reasoning.
     Owns: Transform + Veto power.
-    Receives ExecutableIntent → emits ExecutableTrade or rejects.
+    Reads portfolio state — never duplicates it.
     """
 
     def __init__(
         self,
-        event_bus: EventBus,
-        clock: SystemClock,
-        config: RiskConfig | None = None,
-        metrics: Metrics | None = None,
+        event_bus:  EventBus,
+        clock:      SystemClock,
+        config:     RiskConfig | None = None,
+        metrics:    Metrics | None = None,
+        portfolio:  PortfolioState | None = None,
     ) -> None:
-        self._bus = event_bus
-        self._clock = clock
-        self._cfg = config or RiskConfig()
-        self._metrics = metrics or Metrics()
-        self._open_trades: int = 0
-        self._daily_loss: float = 0.0
+        self._bus      = event_bus
+        self._clock    = clock
+        self._cfg      = config or RiskConfig()
+        self._metrics  = metrics or Metrics()
+        self._portfolio = portfolio or PortfolioState(
+            clock=clock,
+            initial_cash=self._cfg.portfolio_value,
+            max_position_pct=self._cfg.max_position_pct,
+            max_daily_loss_pct=self._cfg.max_daily_loss_pct,
+            max_open_trades=self._cfg.max_open_trades,
+            cooldown_min=self._cfg.cooldown_after_loss_min,
+        )
 
-        self._bus.subscribe("executable_intent_event", self._on_intent)
-        self._bus.subscribe("execution_order_placed_event", self._on_execution)
+        self._bus.subscribe("executable_intent_event",      self._on_intent)
+        self._bus.subscribe("execution_order_placed_event", self._on_execution_placed)
+        self._bus.subscribe("kill_switch_event",            self._on_kill_switch)
+
+    # ── Event Handlers ────────────────────────────────────────────────────────
 
     async def _on_intent(self, event: MonsterEvent) -> None:
         intent = _intent_from_dict(event.payload["intent"])
@@ -70,10 +79,9 @@ class RiskEngine:
             return
 
         self._metrics.increment(MetricName.RISK_APPROVED)
-        log.info(
-            "risk_approved symbol=%s direction=%s size=%s",
-            trade.symbol, trade.direction, trade.size,
-        )
+        log.info("risk_approved symbol=%s direction=%s size=%.2f",
+                 trade.symbol, trade.direction.value, trade.size)
+
         await self._bus.publish(MonsterEvent(
             type="executable_trade_event",
             source="risk_engine",
@@ -83,38 +91,52 @@ class RiskEngine:
             memory=True,
         ))
 
-    async def _on_execution(self, event: MonsterEvent) -> None:
-        """Track open trades count."""
-        self._open_trades += 1
+    async def _on_execution_placed(self, event: MonsterEvent) -> None:
+        """Register position in portfolio when execution confirms."""
+        p = event.payload
+        try:
+            self._portfolio.open_position(
+                execution_id=p["execution_id"],
+                symbol=p["symbol"],
+                direction=TradeDirection(p["direction"]),
+                size=p["size"],
+                stop_loss=p["stop_loss"],
+                take_profit=p["take_profit"],
+            )
+        except Exception as exc:
+            log.error("portfolio_open_failed execution_id=%s error=%s",
+                      p.get("execution_id"), exc)
+
+    async def _on_kill_switch(self, event: MonsterEvent) -> None:
+        self._portfolio.activate_safe_mode(
+            event.payload.get("reason", "kill_switch")
+        )
+
+    # ── Transform ─────────────────────────────────────────────────────────────
 
     def _transform(self, intent: ExecutableIntent) -> ExecutableTrade:
         """Apply all risk rules. Raises RiskViolationError on any breach."""
 
         if intent.confidence < self._cfg.min_confidence:
             raise RiskViolationError(
-                f"confidence {intent.confidence:.2f} below minimum {self._cfg.min_confidence}",
+                f"confidence {intent.confidence:.2f} below minimum {self._cfg.min_confidence}"
             )
 
-        if self._open_trades >= self._cfg.max_open_trades:
-            raise RiskViolationError(
-                f"max_open_trades reached: {self._open_trades}",
-            )
+        size = self._portfolio.max_allowed_size()
 
-        if self._daily_loss >= self._cfg.max_daily_loss_pct * self._cfg.portfolio_value:
-            raise RiskViolationError(
-                f"daily_loss_limit reached: {self._daily_loss:.2f}",
-            )
+        allowed, reason = self._portfolio.can_open_trade(size)
+        if not allowed:
+            raise RiskViolationError(reason)
 
-        size = self._cfg.portfolio_value * self._cfg.max_position_pct
-        price = intent.proposed_size  # proposed_size = reference price in Phase 0
-        stop_loss   = price * 0.98    # 2% stop
-        take_profit = price * 1.04    # 4% target
+        # Stop/take-profit based on a 2% / 4% rule
+        # In Phase 0 proposed_size is confidence (0-1), not real price.
+        # We use a reference price of portfolio_value * position_pct as proxy.
+        ref_price   = self._cfg.portfolio_value * self._cfg.max_position_pct
+        stop_loss   = ref_price * 0.98
+        take_profit = ref_price * 1.04
 
-        # Defense layer 2: key based on signal CONTENT, not UUID
-        # Same symbol + direction + strategy + minute window = same key
         minute = intent.timestamp.strftime("%Y%m%d%H%M")
-        direction_str = intent.direction.value
-        key = f"{intent.symbol}-{direction_str}-{minute}"
+        key    = f"{intent.symbol}-{intent.direction.value}-{minute}"
 
         return ExecutableTrade(
             intent_id=intent.intent_id,
@@ -127,9 +149,25 @@ class RiskEngine:
             idempotency_key=key,
         )
 
+    # ── Portfolio access (for tests / health monitor) ─────────────────────────
+
+    def portfolio_snapshot(self):
+        return self._portfolio.snapshot()
+
+    def health_check(self):
+        from contracts.enums import HealthStatus
+        snap = self._portfolio.snapshot()
+        if snap.in_safe_mode:
+            return HealthStatus.CRITICAL
+        return HealthStatus.HEALTHY
+
+    def module_name(self) -> str:
+        return "risk_engine"
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _intent_from_dict(d: dict) -> ExecutableIntent:
-    from uuid import UUID
     return ExecutableIntent(
         intent_id=UUID(d["intent_id"]),
         signal_id=UUID(d["signal_id"]),

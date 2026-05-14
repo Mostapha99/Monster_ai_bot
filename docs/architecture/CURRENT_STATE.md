@@ -4,7 +4,7 @@
 ---
 
 ## Last Updated
-Session 5 — Phase 1.2 Complete (Replay + Determinism)
+Session 6 — Phase 1.3 Complete (Risk Hardening + Portfolio State)
 
 ---
 
@@ -71,6 +71,29 @@ Session 5 — Phase 1.2 Complete (Replay + Determinism)
 - `test_observability.py` — 18 tests
 - `tests/replay/test_replay_session.py` — 11 tests
 - **Total: 60 tests — all green**
+
+## ✅ Also Built (Phase 1.3)
+
+### portfolio/portfolio_state.py
+- Single source of truth for all portfolio state
+- Position registry (open/close with P&L)
+- Cash tracking (decrements on open, restores on close)
+- Exposure limits (max_position_pct, max_open_trades)
+- Daily loss tracking → SAFE_MODE auto-activation
+- Cooldown logic (clock-controlled, deterministic)
+- SAFE_MODE circuit breaker (manual + auto)
+- can_open_trade() returns (bool, reason) — explicit rejection reasons
+
+### State Flow (fixed)
+ExecutionEngine → execution_order_placed_event (with size/stop_loss/take_profit)
+    ↓
+RiskEngine._on_execution_placed() → PortfolioState.open_position()
+    ↓
+RiskEngine reads portfolio.can_open_trade() for next decision
+
+### tests/integration/test_portfolio_and_risk.py — 14 tests
+### tests/replay/test_replay_risk.py — 5 deterministic replay tests
+### Total tests: 79 — all green
 
 ## 🔄 In Progress
 Nothing currently in progress.

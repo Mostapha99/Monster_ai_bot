@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import sqlite3
+import threading
 from pathlib import Path
 
 from contracts.models import MonsterEvent
@@ -36,6 +37,7 @@ class MemorySystem:
         self._db_path = db_path
         self._conn: sqlite3.Connection | None = None
         self._ready   = False
+        self._lock    = threading.Lock()   # serialize concurrent thread writes
 
         self._bus.subscribe_all(self._on_event)
 
@@ -80,30 +82,31 @@ class MemorySystem:
         # Never raise — write failure is non-blocking
 
     def _write_event(self, event: MonsterEvent) -> None:
-        """Synchronous DB write — runs in executor thread."""
-        self._conn.execute(
-            """
-            INSERT OR IGNORE INTO events
-                (id, trace_id, type, source, timestamp, payload, priority)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                str(event.id),
-                str(event.trace_id) if event.trace_id else None,
-                event.type,
-                event.source,
-                event.timestamp.isoformat(),
-                json.dumps(event.payload),
-                int(event.priority),
-            ),
-        )
+        """Synchronous DB write — runs in executor thread. Lock prevents concurrent access."""
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO events
+                    (id, trace_id, type, source, timestamp, payload, priority)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(event.id),
+                    str(event.trace_id) if event.trace_id else None,
+                    event.type,
+                    event.source,
+                    event.timestamp.isoformat(),
+                    json.dumps(event.payload),
+                    int(event.priority),
+                ),
+            )
 
-        # Specialised write for execution results
-        if event.type == "execution_order_placed_event":
-            self._write_trade(event)
+            # Specialised write for execution results
+            if event.type == "execution_order_placed_event":
+                self._write_trade(event)
 
-        self._conn.commit()
-        log.debug("memory_written event_type=%s id=%s", event.type, event.id)
+            self._conn.commit()
+            log.debug("memory_written event_type=%s id=%s", event.type, event.id)
 
     def _write_trade(self, event: MonsterEvent) -> None:
         p = event.payload

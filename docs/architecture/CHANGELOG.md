@@ -1,4 +1,25 @@
 
+## [0.6.0] — Phase 1.3 — Risk Hardening
+
+### Added
+- `portfolio/portfolio_state.py` — single source of truth for positions, cash, exposure, cooldown, SAFE_MODE
+- `RiskEngine._on_execution_placed()` — registers position in portfolio on confirmation
+- `execution_order_placed_event` — now includes size/stop_loss/take_profit (required for portfolio tracking)
+- `tests/integration/test_portfolio_and_risk.py` — 14 tests
+- `tests/replay/test_replay_risk.py` — 5 deterministic replay tests
+
+### Fixed
+- ExecutionEngine payload was missing size/stop_loss/take_profit — portfolio couldn't track positions
+- RiskEngine._on_execution_placed() was a no-op — now opens position in PortfolioState
+
+### Verified
+- State flow: ExecutionEngine → PortfolioState → RiskEngine (no duplicated state)
+- Exposure limit blocks second trade when max_open_trades=1
+- SAFE_MODE activates automatically at daily loss limit
+- Cooldown expires deterministically (clock-controlled)
+- Triple replay produces identical portfolio snapshots
+
+
 ## [0.4.0] — Phase 1.1 — Observability
 
 ### Added
