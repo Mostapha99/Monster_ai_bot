@@ -118,20 +118,23 @@ async def test_cooldown_deterministic(clock=None):
                              size=20.0, stop_loss=19.0, take_profit=21.0)
     portfolio.close_position("ex1", pnl=-5.0)
 
+    # Use actual max_allowed_size — cash changed after loss, so hardcoding $20 breaks
+    size = portfolio.max_allowed_size()
+
     # Still in cooldown
-    allowed1, _ = portfolio.can_open_trade(19.9)
+    allowed1, reason1 = portfolio.can_open_trade(size)
 
     # Advance to just before cooldown expiry
     clock.advance(29 * 60)
-    allowed2, _ = portfolio.can_open_trade(19.9)
+    allowed2, reason2 = portfolio.can_open_trade(size)
 
     # Advance past cooldown
     clock.advance(61)
-    allowed3, _ = portfolio.can_open_trade(19.9)
+    allowed3, reason3 = portfolio.can_open_trade(size)
 
-    assert allowed1 is False   # just after loss
-    assert allowed2 is False   # 29 min later
-    assert allowed3 is True    # 30 min + 1 sec later
+    assert allowed1 is False,  f"Should be in cooldown, got: {reason1}"
+    assert allowed2 is False,  f"Should still be in cooldown, got: {reason2}"
+    assert allowed3 is True,   f"Cooldown should have expired, got: {reason3}"
 
 
 @pytest.mark.asyncio
@@ -146,7 +149,7 @@ async def test_exposure_limit_deterministic():
         for i in range(3):
             portfolio.open_position(f"ex{i}", "BTC/USDT", TradeDirection.LONG,
                                      size=20.0, stop_loss=19.0, take_profit=21.0)
-        allowed, _ = portfolio.can_open_trade(19.9)
+        allowed, _ = portfolio.can_open_trade(20.0)
         return allowed
 
     r1 = await check_exposure(1)
