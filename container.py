@@ -15,6 +15,7 @@ from memory.memory_system import MemorySystem
 from observability.metrics import Metrics
 from portfolio.portfolio_state import PortfolioState
 from strategies.ema_cross import EmaCrossStrategy
+from strategies.registry import build_default_registry
 
 
 class Container:
@@ -92,8 +93,10 @@ class Container:
             metrics=self.metrics,
         )
 
-        # 6. Agents — strategy injected, agent knows nothing about implementation
-        self.strategy = EmaCrossStrategy(
+        # 6. Agents — strategy loaded from registry by config strategy_id
+        self.registry = build_default_registry()
+        self.strategy = self.registry.build(
+            self.config.trading_agent.strategy_id,
             window=self.config.trading_agent.ema_window,
         )
         self.trading_agent = TradingAgent(
