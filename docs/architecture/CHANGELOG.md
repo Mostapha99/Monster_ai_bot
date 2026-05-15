@@ -106,3 +106,25 @@ Versions follow: `Phase.Session.Fix` (e.g. `0.2.1`)
 - Metrics (counters + latency)
 - Unit tests: Risk Engine, Decision Engine, Execution Engine
 - `requirements.txt`, `.env.example`
+
+## [0.7.0] — Phase 2.1 — Strategy System Extraction
+
+### Added
+- `strategies/base_strategy.py` — BaseStrategy ABC + StrategySignal (frozen, validated)
+- `strategies/ema_cross.py` — EmaCrossStrategy extracted from TradingAgent
+- `agents/trading_agent.py` — refactored: accepts BaseStrategy via DI, zero strategy logic
+- `container.py` — EmaCrossStrategy built and injected into TradingAgent
+- `tests/unit/test_strategies.py` — 18 functional tests
+- `tests/unit/test_strategy_contracts.py` — 12 architectural/contract tests
+
+### Architecture
+- Agent = orchestration only
+- Strategy = pure decision logic (no EventBus, no adapters, no async)
+- Any BaseStrategy implementation works with TradingAgent (polymorphism verified by test)
+
+### Contract Enforcement (AST-based)
+- Strategies must not import: event_bus, adapters, memory, portfolio, logging, asyncio
+- analyze() must be synchronous
+- StrategySignal is frozen (immutable)
+- Triple replay produces identical signals
+

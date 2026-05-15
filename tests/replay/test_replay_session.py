@@ -1,3 +1,4 @@
+from strategies.ema_cross import EmaCrossStrategy
 """
 Replay Tests — Determinism & ReplayClock
 =========================================
@@ -45,7 +46,7 @@ def make_pipeline(clock: ReplayClock):
     idempotency = IdempotencyService()
     risk_cfg    = RiskConfig(portfolio_value=1000.0, min_confidence=0.65)
 
-    TradingAgent(event_bus=bus, clock=clock)
+    TradingAgent(event_bus=bus, clock=clock, strategy=EmaCrossStrategy())
     DecisionEngine(event_bus=bus, clock=clock)
     RiskEngine(event_bus=bus, clock=clock, config=risk_cfg)
     ExecutionEngine(event_bus=bus, adapter=adapter, idempotency=idempotency, clock=clock)

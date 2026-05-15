@@ -1,3 +1,4 @@
+from strategies.ema_cross import EmaCrossStrategy
 """
 Replay Tests — Risk Hardening (Deterministic)
 =============================================
@@ -48,7 +49,7 @@ def make_risk_pipeline(clock: ReplayClock, portfolio: PortfolioState):
         max_open_trades=3,
         cooldown_after_loss_min=30,
     )
-    TradingAgent(event_bus=bus, clock=clock)
+    TradingAgent(event_bus=bus, clock=clock, strategy=EmaCrossStrategy())
     DecisionEngine(event_bus=bus, clock=clock, metrics=metrics)
     RiskEngine(event_bus=bus, clock=clock, config=cfg,
                metrics=metrics, portfolio=portfolio)

@@ -1,3 +1,4 @@
+from strategies.ema_cross import EmaCrossStrategy
 """
 Integration Tests — Portfolio State & Risk Hardening
 =====================================================
@@ -244,7 +245,7 @@ async def test_full_pipeline_risk_metrics(clock):
     idempotency = IdempotencyService()
     cfg         = RiskConfig(portfolio_value=1000.0)
 
-    TradingAgent(event_bus=bus, clock=clock)
+    TradingAgent(event_bus=bus, clock=clock, strategy=EmaCrossStrategy())
     DecisionEngine(event_bus=bus, clock=clock, metrics=metrics)
     RiskEngine(event_bus=bus, clock=clock, config=cfg, metrics=metrics)
     ExecutionEngine(event_bus=bus, adapter=adapter, idempotency=idempotency,

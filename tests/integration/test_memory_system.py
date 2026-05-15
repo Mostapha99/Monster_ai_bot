@@ -1,3 +1,4 @@
+from strategies.ema_cross import EmaCrossStrategy
 """
 Integration Test — Memory System (pytest compatible)
 =====================================================
@@ -213,7 +214,7 @@ async def test_full_pipeline_persists_to_db(tmp_db, clock):
     idempotency = IdempotencyService()
     risk_cfg    = RiskConfig(portfolio_value=1000.0)
 
-    TradingAgent(event_bus=bus, clock=clock)
+    TradingAgent(event_bus=bus, clock=clock, strategy=EmaCrossStrategy())
     DecisionEngine(event_bus=bus, clock=clock)
     RiskEngine(event_bus=bus, clock=clock, config=risk_cfg)
     ExecutionEngine(event_bus=bus, adapter=adapter, idempotency=idempotency, clock=clock)

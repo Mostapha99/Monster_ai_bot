@@ -14,6 +14,7 @@ from adapters.paper_trading_adapter import PaperTradingAdapter
 from memory.memory_system import MemorySystem
 from observability.metrics import Metrics
 from portfolio.portfolio_state import PortfolioState
+from strategies.ema_cross import EmaCrossStrategy
 
 
 class Container:
@@ -91,10 +92,14 @@ class Container:
             metrics=self.metrics,
         )
 
-        # 6. Agents
+        # 6. Agents — strategy injected, agent knows nothing about implementation
+        self.strategy = EmaCrossStrategy(
+            window=self.config.trading_agent.ema_window,
+        )
         self.trading_agent = TradingAgent(
             event_bus=self.event_bus,
             clock=self.clock,
+            strategy=self.strategy,
         )
 
         # 7. Health Monitor — registers after all modules exist
