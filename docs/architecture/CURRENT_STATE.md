@@ -4,7 +4,7 @@
 ---
 
 ## Last Updated
-Session 6 — Phase 1.3 Complete (Risk Hardening + Portfolio State)
+Session 9 — Phase 2.3 Complete (Multi-Strategy Orchestration)
 
 ---
 
@@ -95,8 +95,55 @@ RiskEngine reads portfolio.can_open_trade() for next decision
 ### tests/replay/test_replay_risk.py — 5 deterministic replay tests
 ### Total tests: 79 — all green
 
-## 🔄 In Progress
-Nothing currently in progress.
+
+## Phase 2.3 — Lessons Learned (Production Issues Fixed)
+
+### 1. Duplicate Strategy IDs
+EmaCrossStrategy(window=3) and EmaCrossStrategy(window=5) both return "ema_cross_v1".
+Fix: create subclasses with unique STRATEGY_ID (EmaFastStrategy, EmaSlowStrategy).
+Rule: strategy_id must be unique PER INSTANCE TYPE, not per config.
+
+### 2. Aggregated strategy_id in Single-Strategy Mode
+After aggregation, strategy_id becomes "aggregated:HIGHEST_CONFIDENCE".
+Tests must assert `"aggregated" in strategy_id` not exact match.
+
+### 3. Tiebreak in HIGHEST_CONFIDENCE
+Equal confidence → winner is first in sorted order (alphabetical strategy_id).
+NOT alphabetical by signal strategy_id — alphabetical by strategy registration order.
+
+### 4. Type Hint: BaseStrategy | None
+TradingAgent.strategy param type hint is now BaseStrategy | None.
+Tests checking type hints must handle union types.
+
+### 5. Pre-release Script
+Must accept both `strategy=` and `strategies=` in TradingAgent calls.
+
+### 6. Exchange Reality Layer
+Attempted but removed — caused slowdown (7s+) and ImportError.
+Needs clean architecture design before next attempt.
+
+## ✅ Phase 2.3 Complete
+
+### strategies/
+- `base_strategy.py` + `ema_cross.py` + `registry.py` + `aggregator.py`
+
+### contracts/
+- `signal_policy.py` — 5 aggregation policies
+- `strategy_failure.py` — SKIP_FAILED contract
+
+### agents/trading_agent.py
+- Single + multi-strategy via DI
+- Deterministic sort by strategy_id
+- SKIP_FAILED exception isolation
+
+### tests/
+- unit: test_strategies, test_strategy_contracts, test_orchestration, test_signal_aggregation, test_strategy_registry
+- regression: test_orchestration_contracts, test_strategy_exception_isolation
+
+### scripts/pre_release_check.sh — 13 automated checks
+
+## 🔄 Next: Phase 2.4 — Replay Analytics
+
 
 ---
 

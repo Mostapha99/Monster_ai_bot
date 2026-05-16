@@ -33,6 +33,21 @@ from strategies.ema_cross import EmaCrossStrategy
 START = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 
+# ── Unique EMA subclasses (duplicate strategy_id protection requires unique IDs)
+
+class EmaFastStrategy(EmaCrossStrategy):
+    """window=3, unique ID — avoids duplicate strategy_id with EmaSlowStrategy."""
+    STRATEGY_ID = "ema_fast_v1"
+    def __init__(self, **kwargs): super().__init__(window=3, **kwargs)
+    def strategy_id(self) -> str: return self.STRATEGY_ID
+
+class EmaSlowStrategy(EmaCrossStrategy):
+    """window=5, unique ID — avoids duplicate strategy_id with EmaFastStrategy."""
+    STRATEGY_ID = "ema_slow_v1"
+    def __init__(self, **kwargs): super().__init__(window=5, **kwargs)
+    def strategy_id(self) -> str: return self.STRATEGY_ID
+
+
 # ── Stub strategies ───────────────────────────────────────────────────────────
 
 class AlwaysLong(BaseStrategy):
@@ -60,14 +75,6 @@ class WeakLong(BaseStrategy):
     def analyze(self, symbol, price, volume, timestamp):
         return StrategySignal(TradeDirection.LONG, 0.66, "weak",
                               self.strategy_id(), self.timeframe(), timestamp)
-
-
-# Lightweight subclasses with unique STRATEGY_ID for multi-strategy testing
-class EmaFastStrategy(EmaCrossStrategy):
-    STRATEGY_ID = "ema_fast"
-
-class EmaSlowStrategy(EmaCrossStrategy):
-    STRATEGY_ID = "ema_slow"
 
 
 def make_tick(clock, price=100.0):
@@ -257,8 +264,8 @@ async def test_triple_replay_multi_strategy():
         clock = ReplayClock(START)
         bus   = EventBus()
         TradingAgent(event_bus=bus, clock=clock,
-                     strategies=[EmaFastStrategy(window=3),
-                                 EmaSlowStrategy(window=5)],
+                     strategies=[EmaFastStrategy(),
+                                  EmaSlowStrategy()],  # same direction, different window
                      policy=SignalAggregationPolicy.CONSENSUS)
         DecisionEngine(event_bus=bus, clock=clock)
         cfg = RiskConfig(portfolio_value=1000.0)

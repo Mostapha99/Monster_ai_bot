@@ -40,5 +40,10 @@ check "self.health_monitor wired" "grep -q 'self.health_monitor' container.py"
 check "self.portfolio wired"     "grep -q 'self.portfolio' container.py"
 check "self.strategy wired"      "grep -q 'self.strategy' container.py"
 
+
+echo "[6] Strategy ID uniqueness"
+check "No duplicate EmaCrossStrategy in multi-strategy tests" \
+    "! grep -Pn 'strategies=\\[.*EmaCrossStrategy.*EmaCrossStrategy' tests/ --include='*.py' -r"
+
 echo "--- Results: ${PASS} passed, ${FAIL} failed ---"
 [ "$FAIL" -eq 0 ] && echo "✅ Safe to release" || { echo "❌ Fix before release"; exit 1; }
