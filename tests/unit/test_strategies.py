@@ -193,7 +193,7 @@ async def test_agent_publishes_signal_via_event_bus():
 
     assert len(received) == 1
     assert received[0].payload["signal"]["direction"]   == "LONG"
-    assert received[0].payload["signal"]["strategy_id"] == "ema_cross_v1"
+    assert "aggregated" in received[0].payload["signal"]["strategy_id"]
     assert received[0].payload["signal"]["confidence"]  >= 0.65
 
 
@@ -211,5 +211,5 @@ def test_agent_type_hints_base_strategy():
         assert "BaseStrategy" in strategy_hint, \
             f"strategy annotation should reference BaseStrategy, got '{strategy_hint}'"
     else:
-        assert strategy_hint is BaseStrategy, \
+        assert strategy_hint == BaseStrategy or strategy_hint == BaseStrategy | None, \
             f"strategy annotation should be BaseStrategy, got {strategy_hint}"

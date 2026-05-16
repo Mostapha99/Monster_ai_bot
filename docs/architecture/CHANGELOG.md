@@ -128,3 +128,29 @@ Versions follow: `Phase.Session.Fix` (e.g. `0.2.1`)
 - StrategySignal is frozen (immutable)
 - Triple replay produces identical signals
 
+
+## [0.9.0] — Phase 2.3 — Multi-Strategy Orchestration
+
+### Added
+- `contracts/signal_policy.py` — SignalAggregationPolicy (5 policies), AggregatedSignal, AggregationResult
+- `contracts/strategy_failure.py` — SKIP_FAILED policy contract, StrategyFailureRecord (frozen), AnalysisOutcome
+- `strategies/aggregator.py` — SignalAggregator: deterministic, stateless, input-order independent
+- `agents/trading_agent.py` — multi-strategy support (strategy= or strategies=), SKIP_FAILED isolation
+- `scripts/pre_release_check.sh` — 13 automated checks before every release
+- `tests/unit/test_signal_aggregation.py` — 22 tests (all 5 policies + determinism)
+- `tests/unit/test_orchestration.py` — 13 tests (ordering, conflicts, payload, replay)
+- `tests/regression/test_orchestration_contracts.py` — 9 regression tests
+- `tests/regression/test_strategy_exception_isolation.py` — 11 tests (SKIP_FAILED)
+
+### Architecture
+- Strategies sorted by strategy_id before analysis — never rely on caller order
+- SignalAggregator is pure/stateless — no mutable history
+- Aggregator called only after ALL strategies complete — no partial state
+- strategy_failure_event: HIGH priority, memory=True, full audit trail
+- RiskEngine still receives ONE TradeSignal — downstream unchanged
+
+### Frozen Decisions
+- Exception policy: SKIP_FAILED (not FAIL_FAST, not SAFE_MODE)
+- Deterministic: same crash + same tick = same StrategyFailureRecord
+- Never silently swallow exceptions — full traceback logged always
+

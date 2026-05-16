@@ -16,6 +16,7 @@ from observability.metrics import Metrics
 from portfolio.portfolio_state import PortfolioState
 from strategies.ema_cross import EmaCrossStrategy
 from strategies.registry import build_default_registry
+from contracts.signal_policy import SignalAggregationPolicy
 
 
 class Container:
@@ -103,6 +104,7 @@ class Container:
             event_bus=self.event_bus,
             clock=self.clock,
             strategy=self.strategy,
+            policy=SignalAggregationPolicy.HIGHEST_CONFIDENCE,
         )
 
         # 7. Health Monitor — registers after all modules exist

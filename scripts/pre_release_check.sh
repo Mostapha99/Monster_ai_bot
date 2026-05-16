@@ -14,7 +14,8 @@ check() {
 echo "=== Monster AI Bot — Pre-Release Checks ==="
 
 echo "[1] Constructor contracts"
-check "No TradingAgent missing strategy=" \
+check "No TradingAgent without strategy or strategies" \
+    "! grep -Pn 'TradingAgent\(event_bus[^)]*\)' tests/ --include=*.py | grep -Ev 'strategy(ies)?='"
     "! grep -rn 'TradingAgent(event_bus' tests/ --include='*.py' | grep -v 'strategy='"
 
 echo "[2] Payload contracts"
