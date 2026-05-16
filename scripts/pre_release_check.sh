@@ -45,5 +45,9 @@ echo "[6] Strategy ID uniqueness"
 check "No duplicate EmaCrossStrategy in multi-strategy tests" \
     "! grep -Pn 'strategies=\\[.*EmaCrossStrategy.*EmaCrossStrategy' tests/ --include='*.py' -r"
 
+
+echo "[7] Deprecated API checks"
+check "No datetime.utcnow() (use datetime.now(timezone.utc))"     "! grep -rn 'datetime.utcnow()' . --include='*.py' --exclude-dir='.git' --exclude-dir='venv'"
+
 echo "--- Results: ${PASS} passed, ${FAIL} failed ---"
 [ "$FAIL" -eq 0 ] && echo "✅ Safe to release" || { echo "❌ Fix before release"; exit 1; }
