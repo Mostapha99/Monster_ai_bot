@@ -26,6 +26,11 @@ from contracts.enums import TradeDirection
 from strategies.base_strategy import BaseStrategy, StrategySignal
 from strategies.ema_cross import EmaCrossStrategy
 
+from tests.helpers import (
+    assert_aggregated_signal_id, assert_raw_strategy_id,
+    assert_param_accepts_type,
+)
+
 START = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -193,23 +198,15 @@ async def test_agent_publishes_signal_via_event_bus():
 
     assert len(received) == 1
     assert received[0].payload["signal"]["direction"]   == "LONG"
-    assert "aggregated" in received[0].payload["signal"]["strategy_id"]
+    assert_aggregated_signal_id(
+        received[0].payload["signal"]["strategy_id"],
+        "HIGHEST_CONFIDENCE",
+    )
     assert received[0].payload["signal"]["confidence"]  >= 0.65
 
 
 def test_agent_type_hints_base_strategy():
-    """TradingAgent must accept BaseStrategy, not EmaCrossStrategy directly."""
-    import inspect
+    """TradingAgent must accept BaseStrategy — robust across Python versions."""
     from agents.trading_agent import TradingAgent
     from strategies.base_strategy import BaseStrategy
-
-    hints = inspect.get_annotations(TradingAgent.__init__, eval_str=True)
-    strategy_hint = hints.get("strategy")
-
-    # Handle both evaluated type and string annotation
-    if isinstance(strategy_hint, str):
-        assert "BaseStrategy" in strategy_hint, \
-            f"strategy annotation should reference BaseStrategy, got '{strategy_hint}'"
-    else:
-        assert strategy_hint == BaseStrategy or strategy_hint == BaseStrategy | None, \
-            f"strategy annotation should be BaseStrategy, got {strategy_hint}"
+    assert_param_accepts_type(TradingAgent, "__init__", "strategy", BaseStrategy)

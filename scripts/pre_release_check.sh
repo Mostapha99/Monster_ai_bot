@@ -49,5 +49,18 @@ check "No duplicate EmaCrossStrategy in multi-strategy tests" \
 echo "[7] Deprecated API checks"
 check "No datetime.utcnow() (use datetime.now(timezone.utc))"     "! grep -rn 'datetime.utcnow()' . --include='*.py' --exclude-dir='.git' --exclude-dir='venv'"
 
+
+echo "[8] Contract drift checks"
+check "No substring aggregated assertions (use assert_aggregated_signal_id)"     "! grep -rn 'payload.*strategy_id.*in \|assert.*aggregated.*in ' tests/ --include='*.py'"
+check "No hardcoded partial fill counts without helper"     "! grep -rn 'len.*partial.*== [0-9]\|partial.*== [0-9]' tests/ --include='*.py' | grep -v helpers.py | grep -v 'contract_stab'"
+check "No direct identity BaseStrategy type hint check"     "! grep -Pn 'strategy_hint is BaseStrategy(?! =)' tests/ --include='*.py'"
+
+
+echo "[8] Contract drift checks"
+check "strategy_id assertions use helpers (no substring 'aggregated' in tests)" \
+    "! grep -rn '"aggregated" in ' tests/ --include='*.py' | grep -v helpers.py"
+check "type hint checks use assert_param_accepts_type (no brittle identity)" \
+    "! grep -Prn 'strategy_hint is BaseStrategy$' tests/ --include='*.py'"
+
 echo "--- Results: ${PASS} passed, ${FAIL} failed ---"
 [ "$FAIL" -eq 0 ] && echo "✅ Safe to release" || { echo "❌ Fix before release"; exit 1; }

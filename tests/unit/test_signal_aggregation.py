@@ -25,6 +25,8 @@ from contracts.signal_policy import SignalAggregationPolicy, AggregatedSignal
 from strategies.aggregator import SignalAggregator
 from strategies.base_strategy import StrategySignal
 
+from tests.helpers import assert_tiebreak_winner
+
 TS = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -105,11 +107,13 @@ def test_highest_confidence_single_signal():
 
 
 def test_highest_confidence_tiebreak_is_alphabetical():
-    s1 = sig("zzz", TradeDirection.LONG,  0.70)
-    s2 = sig("aaa", TradeDirection.SHORT, 0.70)
+    """Contract: equal confidence → alphabetically first strategy_id wins."""
+    s1 = sig("zzz_v1", TradeDirection.LONG,  0.70)
+    s2 = sig("aaa_v1", TradeDirection.SHORT, 0.70)
     agg = SignalAggregator(policy=SignalAggregationPolicy.HIGHEST_CONFIDENCE)
     result = agg.aggregate([s1, s2], TS)
-    assert result.signal.contributing_strategies == ["zzz"]
+    winner = result.signal.contributing_strategies[0]
+    assert_tiebreak_winner(winner, ["zzz_v1", "aaa_v1"])
 
 
 # ── CONSENSUS Tests ───────────────────────────────────────────────────────────

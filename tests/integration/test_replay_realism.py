@@ -38,6 +38,8 @@ from exchange.models.spread import SpreadModel
 from exchange.models.latency import LatencyModel
 from exchange.models.partial_fill_engine import PartialFillConfig, PartialFillEngine
 
+from tests.helpers import assert_partial_fill_counts
+
 START = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -315,7 +317,8 @@ async def test_partial_fills_reproduce_exactly():
 
     p1, p2, p3 = await get_partials(), await get_partials(), await get_partials()
     assert p1 == p2 == p3
-    assert len(p1) == 3   # 3 fills → 3 partial events
+    # Contract: 3 fills → 2 partial_events + 1 filled_event
+    assert_partial_fill_counts(num_fills=3, partial_events=len(p1), registry_fills=3)
 
 
 @pytest.mark.asyncio

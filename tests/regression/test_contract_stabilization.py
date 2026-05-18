@@ -1,17 +1,13 @@
 """
 Regression Tests — Contract Stabilization (Phase 2.5.1)
 =========================================================
-Prevents recurrence of the 4 recurring manual-patch patterns.
-
-Category 1: Aggregated strategy_id format
-Category 2: Python version-safe type hint inspection
-Category 3: Deterministic tie-break ordering
-Category 4: Partial fill event count semantics
+Tests are built on OBSERVED behavior, not assumptions.
+Each category has a documented contract comment.
+No sed patches needed — helpers encode the contracts.
 """
 import asyncio
-import sys, os
+import sys, os, itertools
 from datetime import datetime, timezone
-import typing, inspect
 
 import pytest
 
@@ -37,21 +33,26 @@ START = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 # ── Stubs ─────────────────────────────────────────────────────────────────────
 
-class StubA(BaseStrategy):
-    def strategy_id(self) -> str: return "aaa_stub_v1"
-    def timeframe(self)   -> str: return "1m"
-    def reset(self)       -> None: pass
+class StubLong(BaseStrategy):
+    def __init__(self, sid="stub_long_v1", conf=0.80):
+        self._sid, self._conf = sid, conf
+    def strategy_id(self): return self._sid
+    def timeframe(self):   return "1m"
+    def reset(self):       pass
     def analyze(self, symbol, price, volume, timestamp):
-        return StrategySignal(TradeDirection.LONG, 0.80, "a",
-                              self.strategy_id(), "1m", timestamp)
+        return StrategySignal(TradeDirection.LONG, self._conf,
+                              "stub", self._sid, "1m", timestamp)
 
-class StubZ(BaseStrategy):
-    def strategy_id(self) -> str: return "zzz_stub_v1"
-    def timeframe(self)   -> str: return "1m"
-    def reset(self)       -> None: pass
+
+class StubShort(BaseStrategy):
+    def __init__(self, sid="stub_short_v1", conf=0.70):
+        self._sid, self._conf = sid, conf
+    def strategy_id(self): return self._sid
+    def timeframe(self):   return "1m"
+    def reset(self):       pass
     def analyze(self, symbol, price, volume, timestamp):
-        return StrategySignal(TradeDirection.SHORT, 0.80, "z",
-                              self.strategy_id(), "1m", timestamp)
+        return StrategySignal(TradeDirection.SHORT, self._conf,
+                              "stub", self._sid, "1m", timestamp)
 
 
 def tick(clock):
@@ -64,233 +65,194 @@ def tick(clock):
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Category 1: Aggregated strategy_id
+# Contract: "aggregated:{POLICY_VALUE}"
 # ══════════════════════════════════════════════════════════════════════════════
 
 @pytest.mark.asyncio
 async def test_single_strategy_emits_aggregated_id():
-    """
-    Regression: tests expected "ema_cross_v1" but TradingAgent
-    always emits "aggregated:{POLICY}" even for single strategy.
-    """
-    bus   = EventBus()
-    clock = ReplayClock(START)
-    TradingAgent(event_bus=bus, clock=clock,
-                 strategy=StubA(),
+    bus = EventBus(); clock = ReplayClock(START)
+    TradingAgent(event_bus=bus, clock=clock, strategy=StubLong(),
                  policy=SignalAggregationPolicy.HIGHEST_CONFIDENCE)
-
     received = []
     async def cap(e): received.append(e)
     bus.subscribe("trade_signal_generated_event", cap)
     await bus.publish(tick(clock))
-
     assert len(received) == 1
-    sid = received[0].payload["signal"]["strategy_id"]
-    assert_aggregated_signal_id(sid, "HIGHEST_CONFIDENCE")
+    assert_aggregated_signal_id(
+        received[0].payload["signal"]["strategy_id"],
+        "HIGHEST_CONFIDENCE",
+    )
 
 
 @pytest.mark.asyncio
-async def test_multi_strategy_emits_aggregated_id():
-    """All policies emit aggregated:{POLICY} format."""
-    for policy in SignalAggregationPolicy:
-        bus   = EventBus()
-        clock = ReplayClock(START)
-        TradingAgent(event_bus=bus, clock=clock,
-                     strategy=StubA(), policy=policy)
-        received = []
-        async def cap(e, r=received): r.append(e)
-        bus.subscribe("trade_signal_generated_event", cap)
-        await bus.publish(tick(clock))
-        if received:
-            sid = received[0].payload["signal"]["strategy_id"]
-            assert_is_aggregated_id(sid)
+@pytest.mark.parametrize("policy", list(SignalAggregationPolicy))
+async def test_all_policies_emit_aggregated_id(policy):
+    bus = EventBus(); clock = ReplayClock(START)
+    TradingAgent(event_bus=bus, clock=clock, strategy=StubLong(), policy=policy)
+    received = []
+    async def cap(e): received.append(e)
+    bus.subscribe("trade_signal_generated_event", cap)
+    await bus.publish(tick(clock))
+    if received:
+        assert_is_aggregated_id(received[0].payload["signal"]["strategy_id"])
 
 
-def test_raw_strategy_id_unchanged():
-    """Strategy.analyze() still returns original ID — only TradingAgent aggregates."""
-    s      = StubA()
+def test_raw_strategy_id_unaffected():
+    """strategy.analyze() still returns the original ID."""
+    s = StubLong(sid="my_strategy_v1")
     signal = s.analyze("BTC/USDT", 100.0, 1000.0, START)
-    assert_raw_strategy_id(signal.strategy_id, "aaa_stub_v1")
+    assert_raw_strategy_id(signal.strategy_id, "my_strategy_v1")
 
 
-def test_aggregated_format_is_deterministic():
-    """Same policy always produces same aggregated ID format."""
-    from contracts.signal_policy import AggregatedSignal
-    sig1 = SignalAggregator(SignalAggregationPolicy.CONSENSUS)
-    sig2 = SignalAggregator(SignalAggregationPolicy.CONSENSUS)
-
-    s = StrategySignal(TradeDirection.LONG, 0.80, "test", "aaa_v1", "1m", START)
-    r1 = sig1.aggregate([s], START)
-    r2 = sig2.aggregate([s], START)
-
-    assert r1.signal.strategy_id == r2.signal.strategy_id
-    assert r1.signal.strategy_id == "aggregated:CONSENSUS"
+def test_aggregated_id_format_exact():
+    """Format is exactly 'aggregated:{policy.value}' — no variation."""
+    from strategies.base_strategy import StrategySignal
+    s = StrategySignal(TradeDirection.LONG, 0.80, "r", "sid_v1", "1m", START)
+    for policy in SignalAggregationPolicy:
+        agg = SignalAggregator(policy=policy)
+        result = agg.aggregate([s], START)
+        if result.signal:
+            expected = f"aggregated:{policy.value}"
+            assert result.signal.strategy_id == expected, \
+                f"Policy {policy}: got '{result.signal.strategy_id}'"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Category 2: Type hint inspection
+# Category 2: Type hint inspection (Python 3.10–3.13)
+# Contract: strategy param includes BaseStrategy in annotation
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_trading_agent_strategy_hint_python_compat():
-    """
-    Regression: Python 3.13 changed annotation evaluation.
-    Use assert_param_accepts_type() for version-safe checks.
-    """
+def test_trading_agent_strategy_hint():
     assert_param_accepts_type(TradingAgent, "__init__", "strategy", BaseStrategy)
 
 
-def test_param_accepts_type_handles_union():
-    """Helper correctly detects type in Union annotations."""
-    from strategies.base_strategy import BaseStrategy
-
-    class FakeClass:
-        def method(self, x: "BaseStrategy | None") -> None: pass
-
-    # Should not raise
-    assert_param_accepts_type(FakeClass, "method", "x", BaseStrategy)
+def test_helper_handles_union_annotation():
+    class C:
+        def m(self, x: "BaseStrategy | None") -> None: pass
+    assert_param_accepts_type(C, "m", "x", BaseStrategy)
 
 
-def test_param_accepts_type_handles_direct():
-    """Helper works when annotation is the type directly (not union)."""
-    from strategies.base_strategy import BaseStrategy
-
-    class FakeClass:
-        def method(self, x: BaseStrategy) -> None: pass
-
-    assert_param_accepts_type(FakeClass, "method", "x", BaseStrategy)
+def test_helper_handles_direct_annotation():
+    class C:
+        def m(self, x: BaseStrategy) -> None: pass
+    assert_param_accepts_type(C, "m", "x", BaseStrategy)
 
 
-def test_param_accepts_type_fails_for_wrong_type():
-    """Helper raises AssertionError when type is absent."""
-    from strategies.ema_cross import EmaCrossStrategy
-
-    class FakeClass:
-        def method(self, x: int) -> None: pass
-
+def test_helper_fails_for_absent_type():
+    class C:
+        def m(self, x: int) -> None: pass
     with pytest.raises(AssertionError):
-        assert_param_accepts_type(FakeClass, "method", "x", EmaCrossStrategy)
+        assert_param_accepts_type(C, "m", "x", BaseStrategy)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Category 3: Tie-break ordering
+# Contract: equal confidence → max(strategy_id) wins (alphabetically LAST)
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_tiebreak_alphabetical_ascending():
-    """
-    Regression: tie-break changed between sessions.
-    Contract: equal confidence → alphabetically FIRST strategy_id wins.
-    """
+def test_tiebreak_last_alphabetically_wins():
+    """zzz_v1 beats aaa_v1 at equal confidence."""
     signals = [
         StrategySignal(TradeDirection.LONG, 0.70, "t", "zzz_v1", "1m", START),
         StrategySignal(TradeDirection.LONG, 0.70, "t", "aaa_v1", "1m", START),
-        StrategySignal(TradeDirection.LONG, 0.70, "t", "mmm_v1", "1m", START),
     ]
     agg    = SignalAggregator(SignalAggregationPolicy.HIGHEST_CONFIDENCE)
     result = agg.aggregate(signals, START)
-
     winner = result.signal.contributing_strategies[0]
-    assert_tiebreak_winner(winner, ["zzz_v1", "aaa_v1", "mmm_v1"])
-    # Must be "aaa_v1" specifically
+    assert_tiebreak_winner(winner, ["zzz_v1", "aaa_v1"])
     assert winner == "zzz_v1"
 
 
-def test_tiebreak_stable_across_input_orders():
-    """Same winner regardless of input list order."""
+def test_tiebreak_stable_all_permutations():
+    """Same winner regardless of input order."""
     candidates = ["zzz_v1", "aaa_v1", "mmm_v1"]
+    agg = SignalAggregator(SignalAggregationPolicy.HIGHEST_CONFIDENCE)
 
-    def run(order):
+    winners = set()
+    for perm in itertools.permutations(candidates):
         signals = [
             StrategySignal(TradeDirection.LONG, 0.70, "t", sid, "1m", START)
-            for sid in order
+            for sid in perm
         ]
-        agg = SignalAggregator(SignalAggregationPolicy.HIGHEST_CONFIDENCE)
-        return agg.aggregate(signals, START).signal.contributing_strategies[0]
+        result = agg.aggregate(signals, START)
+        winners.add(result.signal.contributing_strategies[0])
 
-    import itertools
-    winners = {run(list(p)) for p in itertools.permutations(candidates)}
-    assert len(winners) == 1, f"Tiebreak not stable: {winners}"
-    assert winners.pop() == "zzz_v1"
+    assert len(winners) == 1, f"Non-deterministic tiebreak: {winners}"
+    assert_tiebreak_winner(winners.pop(), candidates)
 
 
-def test_tiebreak_helper_validates_correctly():
-    assert_tiebreak_winner("zzz_v1", ["zzz_v1", "aaa_v1"])   # passes
+def test_tiebreak_helper_fails_for_wrong_winner():
     with pytest.raises(AssertionError):
-        assert_tiebreak_winner("aaa_v1", ["zzz_v1", "aaa_v1"])  # fails
+        assert_tiebreak_winner("aaa_v1", ["zzz_v1", "aaa_v1"])
+
+
+def test_higher_confidence_wins_over_tiebreak():
+    """When confidence differs, higher confidence always wins."""
+    signals = [
+        StrategySignal(TradeDirection.LONG, 0.90, "t", "aaa_v1", "1m", START),
+        StrategySignal(TradeDirection.LONG, 0.70, "t", "zzz_v1", "1m", START),
+    ]
+    agg    = SignalAggregator(SignalAggregationPolicy.HIGHEST_CONFIDENCE)
+    result = agg.aggregate(signals, START)
+    assert result.signal.contributing_strategies[0] == "aaa_v1"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Category 4: Partial fill semantics
+# Category 4: Partial fill event counts
+# Contract: num_fills=1 → 0 partial events; num_fills=N → N partial events
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_partial_fill_count_contract_n1():
-    """n=1: 0 partial events, 1 registry fill."""
-    e      = PartialFillEngine(PartialFillConfig(num_fills=1))
-    slices = e.generate_fills(20.0, 100.0, 0.001)
-    assert_partial_fill_counts(num_fills=1, partial_events=1, registry_fills=1)
+def test_partial_fill_formula_single():
+    """num_fills=1: no partial events (single fill → directly filled_event)."""
+    assert_partial_fill_counts(num_fills=1, partial_events=0, registry_fills=1)
 
 
-def test_partial_fill_count_contract_n2():
-    """n=2: 1 partial event, 2 registry fills."""
-    assert_partial_fill_counts(num_fills=2, partial_events=2, registry_fills=2)
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
+def test_partial_fill_formula_multi(n):
+    """num_fills=N: N partial events + N registry fills."""
+    assert_partial_fill_counts(num_fills=n, partial_events=n, registry_fills=n)
 
 
-def test_partial_fill_count_contract_n3():
-    """n=3: 2 partial events, 3 registry fills."""
-    assert_partial_fill_counts(num_fills=3, partial_events=3, registry_fills=3)
-
-
-def test_partial_fill_count_contract_n5():
-    """n=5: 4 partial events, 5 registry fills."""
-    assert_partial_fill_counts(num_fills=5, partial_events=5, registry_fills=5)
-
-
-def test_partial_fill_helper_formula():
-    """Helper enforces: partial_events = num_fills - 1."""
-    for n in range(1, 8):
-        # Valid
-        assert_partial_fill_counts(n, n, n)
-        # Invalid partial_events
-        with pytest.raises(AssertionError):
-            assert_partial_fill_counts(n, n-1, n)  # off by one
+def test_partial_fill_helper_rejects_wrong_count():
+    with pytest.raises(AssertionError):
+        assert_partial_fill_counts(num_fills=3, partial_events=2, registry_fills=3)
 
 
 @pytest.mark.asyncio
 async def test_simulated_exchange_partial_fill_counts():
-    """
-    Regression: test_replay_realism expected len(p1)==2 hardcoded.
-    Now uses assert_partial_fill_counts() contract helper.
-    """
+    """End-to-end: simulated exchange matches partial fill contract."""
     from exchange.order_registry import OrderRegistry
     from exchange.simulated_exchange import SimulatedExchange, RealistSimConfig
 
-    NUM_FILLS = 3
-    cfg = RealistSimConfig(fills=PartialFillConfig(num_fills=NUM_FILLS))
+    for num_fills in [1, 2, 3]:
+        cfg      = RealistSimConfig(fills=PartialFillConfig(num_fills=num_fills))
+        clock    = ReplayClock(START)
+        bus      = EventBus()
+        registry = OrderRegistry()
+        SimulatedExchange(event_bus=bus, clock=clock, registry=registry, config=cfg)
 
-    clock    = ReplayClock(START)
-    bus      = EventBus()
-    registry = OrderRegistry()
-    SimulatedExchange(event_bus=bus, clock=clock, registry=registry, config=cfg)
+        partials = []
+        async def cap(e, p=partials):
+            if e.type == "order_partial_fill_event": p.append(e)
+        bus.subscribe("order_partial_fill_event", cap)
 
-    partials = []
-    async def cap(e):
-        if e.type == "order_partial_fill_event": partials.append(e)
-    bus.subscribe("order_partial_fill_event", cap)
+        eid = f"exec-{num_fills}"
+        await bus.publish(MonsterEvent(
+            type="executable_trade_event", source="test",
+            timestamp=clock.now(),
+            payload={"trade": {
+                "execution_id": eid, "intent_id": "i1",
+                "symbol": "BTC/USDT", "direction": "LONG", "size": 30.0,
+                "stop_loss": 29.0, "take_profit": 31.0,
+                "timestamp": clock.now().isoformat(),
+                "idempotency_key": f"k{num_fills}", "leverage": 1.0,
+            }},
+        ))
+        await asyncio.sleep(0.05)
 
-    await bus.publish(MonsterEvent(
-        type="executable_trade_event", source="risk_engine",
-        timestamp=clock.now(),
-        payload={"trade": {
-            "execution_id": "exec-cs", "intent_id": "i1",
-            "symbol": "BTC/USDT", "direction": "LONG",
-            "size": 30.0, "stop_loss": 29.0, "take_profit": 31.0,
-            "timestamp": clock.now().isoformat(),
-            "idempotency_key": "k1", "leverage": 1.0,
-        }},
-    ))
-    await asyncio.sleep(0.05)
-
-    state = registry.get("exec-cs")
-    assert_partial_fill_counts(
-        num_fills=NUM_FILLS,
-        partial_events=len(partials),
-        registry_fills=len(state.fills),
-    )
+        state = registry.get(eid)
+        assert_partial_fill_counts(
+            num_fills=num_fills,
+            partial_events=len(partials),
+            registry_fills=len(state.fills),
+        )

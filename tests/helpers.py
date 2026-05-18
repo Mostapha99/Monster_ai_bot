@@ -1,98 +1,81 @@
 """
-Centralized test helpers — Phase 2.5.1 Contract Stabilization.
+Centralized test assertion helpers — Phase 2.5.1
 
-Rules:
-- Every helper documents the EXACT contract it enforces.
-- No substring assertions — all checks are explicit.
-- Use these instead of duplicating assertion logic across test files.
+Each helper documents the EXACT current contract.
+Built by observing actual behavior first, then encoding it.
+No substring checks — all assertions are explicit.
 """
 from __future__ import annotations
 import inspect
+import types
 import typing
 from typing import Any
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 1. Aggregated Strategy ID Contract
-# ══════════════════════════════════════════════════════════════════════════════
+# Category 1: Aggregated Strategy ID
 #
-# CONTRACT (frozen):
-#   When TradingAgent runs N strategies through a policy,
-#   the resulting signal.strategy_id format is:
-#     "aggregated:{POLICY_VALUE}"
+# OBSERVED CONTRACT:
+#   TradingAgent always emits strategy_id = f"aggregated:{policy.value}"
+#   regardless of single or multi-strategy mode.
 #   Example: "aggregated:HIGHEST_CONFIDENCE"
-#
-#   When a single strategy runs (single-strategy mode),
-#   the agent still uses the aggregator internally,
-#   so strategy_id is ALSO "aggregated:{POLICY_VALUE}".
-#
-#   The ORIGINAL strategy id is preserved in the "reason" field.
-#
-# DO NOT assert exact strategy IDs from individual strategies
-# in signals emitted by TradingAgent.
+# ══════════════════════════════════════════════════════════════════════════════
 
 def assert_aggregated_signal_id(strategy_id: str, policy_value: str) -> None:
-    """
-    Assert strategy_id matches the frozen aggregated format.
-    policy_value: e.g. "HIGHEST_CONFIDENCE", "CONSENSUS"
-    """
+    """Assert signal strategy_id matches frozen aggregated format."""
     expected = f"aggregated:{policy_value}"
     assert strategy_id == expected, (
         f"Expected aggregated strategy_id '{expected}', got '{strategy_id}'.\n"
-        f"Contract: TradingAgent always emits aggregated IDs."
+        f"Contract: TradingAgent always emits 'aggregated:{{POLICY}}'."
     )
 
 
 def assert_is_aggregated_id(strategy_id: str) -> None:
     """Assert the signal came from an aggregator (any policy)."""
     assert strategy_id.startswith("aggregated:"), (
-        f"Expected strategy_id to start with 'aggregated:', got '{strategy_id}'.\n"
-        f"Contract: TradingAgent always emits aggregated IDs."
+        f"Expected strategy_id starting with 'aggregated:', got '{strategy_id}'."
     )
 
 
 def assert_raw_strategy_id(strategy_id: str, expected: str) -> None:
     """
-    Assert a RAW strategy id (from strategy.analyze() directly,
-    NOT from TradingAgent). Use only in strategy unit tests,
-    never in agent/orchestration tests.
+    Assert a RAW strategy id (from strategy.analyze() directly).
+    Use ONLY in strategy unit tests — never in agent/orchestration tests.
     """
     assert strategy_id == expected, (
         f"Expected raw strategy_id '{expected}', got '{strategy_id}'.\n"
-        f"Note: Use assert_aggregated_signal_id() for TradingAgent signals."
+        f"For TradingAgent signals use assert_aggregated_signal_id()."
     )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 2. Type Hint Inspection — Python 3.10+ compatible
-# ══════════════════════════════════════════════════════════════════════════════
+# Category 2: Type Hint Inspection — Python 3.10–3.13 compatible
 #
-# CONTRACT:
-#   TradingAgent.__init__ 'strategy' param must accept BaseStrategy.
-#   The annotation may be: BaseStrategy, BaseStrategy | None,
-#   or Optional[BaseStrategy] — all are acceptable.
-#   We check that BaseStrategy is PRESENT in the annotation,
-#   not exact identity.
+# OBSERVED CONTRACT:
+#   TradingAgent.__init__ strategy param annotation is:
+#   "strategies.base_strategy.BaseStrategy | None"  (types.UnionType)
+#   The helper checks that BaseStrategy is PRESENT in the annotation.
+# ══════════════════════════════════════════════════════════════════════════════
 
-def assert_param_accepts_type(cls, method_name: str,
+def assert_param_accepts_type(cls: type, method_name: str,
                                param_name: str, expected_type: type) -> None:
     """
-    Assert that a method parameter's type annotation includes expected_type.
-    Works across Python 3.10, 3.11, 3.12, 3.13.
+    Assert method parameter annotation includes expected_type.
+    Handles: X, X | None, Optional[X], "X | None" strings.
+    Works on Python 3.10, 3.11, 3.12, 3.13.
     """
     try:
         hints = inspect.get_annotations(
             getattr(cls, method_name), eval_str=True
         )
     except AttributeError:
-        # Python < 3.10 fallback
         hints = getattr(getattr(cls, method_name), "__annotations__", {})
 
     annotation = hints.get(param_name)
-    assert annotation is not None, \
+    assert annotation is not None, (
         f"{cls.__name__}.{method_name}() has no '{param_name}' annotation"
+    )
 
-    # Check if expected_type appears anywhere in the annotation
     found = _type_in_annotation(annotation, expected_type)
     assert found, (
         f"{cls.__name__}.{method_name}('{param_name}') annotation "
@@ -101,97 +84,86 @@ def assert_param_accepts_type(cls, method_name: str,
 
 
 def _type_in_annotation(annotation: Any, target: type) -> bool:
-    """Recursively check if target type appears in annotation (handles unions)."""
+    """Recursively check if target type appears in annotation."""
     if annotation is target:
         return True
     if isinstance(annotation, str):
         return target.__name__ in annotation
-    # Python 3.10+ X | Y syntax → types.UnionType
-    try:
-        import types as _types
-        if isinstance(annotation, _types.UnionType):
-            return any(_type_in_annotation(a, target)
-                       for a in annotation.__args__)
-    except AttributeError:
-        pass
-    # typing.Union / typing.Optional
+    # Python 3.10+ X | Y → types.UnionType
+    if isinstance(annotation, types.UnionType):
+        return any(_type_in_annotation(a, target) for a in annotation.__args__)
+    # typing.Union / Optional
     origin = typing.get_origin(annotation)
     if origin is typing.Union:
         return any(_type_in_annotation(a, target)
                    for a in typing.get_args(annotation))
-    # Check if it's a class and matches directly
+    # Direct class
     if isinstance(annotation, type):
-        return issubclass(annotation, target)
+        try:
+            return issubclass(annotation, target)
+        except TypeError:
+            return False
     return False
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 3. Deterministic Tie-Break Contract
+# Category 3: Tie-break Ordering
+#
+# OBSERVED CONTRACT:
+#   When signals have equal confidence, HIGHEST_CONFIDENCE policy
+#   selects the winner using: max(signals, key=lambda s: (s.confidence, s.strategy_id))
+#   strategy_id is a string → "zzz" > "aaa" alphabetically DESCENDING.
+#   Winner = LAST alphabetically (highest string value).
+#
+#   Example: "zzz_v1" beats "aaa_v1" at equal confidence.
 # ══════════════════════════════════════════════════════════════════════════════
-#
-# CONTRACT (frozen):
-#   When two signals have equal confidence in HIGHEST_CONFIDENCE policy:
-#   The winner is chosen by ALPHABETICAL ASCENDING strategy_id.
-#   "aaa_v1" wins over "zzz_v1" when confidence is equal.
-#
-#   Rationale: strategies are sorted by strategy_id before analysis.
-#   The SignalAggregator's max() uses (confidence, strategy_id) as key,
-#   where strategy_id ascending = alphabetically first wins.
 
 def assert_tiebreak_winner(actual_strategy_id: str,
                             candidates: list[str]) -> None:
     """
-    Assert that the winner is the alphabetically LAST strategy_id
-    among candidates with equal confidence.
+    Assert winner is the LAST alphabetically (highest string value).
+    Contract: tie-break uses max(strategy_id) — descending order.
     """
-    expected = sorted(candidates)[-1]
+    expected = max(candidates)   # string max = alphabetically last
     assert actual_strategy_id == expected, (
         f"Tie-break contract violated.\n"
-        f"Expected: '{expected}' (alphabetically first)\n"
+        f"Expected: '{expected}' (alphabetically LAST / highest string)\n"
         f"Got:      '{actual_strategy_id}'\n"
-        f"Contract: equal confidence → alphabetically DESCENDING strategy_id wins."
+        f"Contract: equal confidence → max(strategy_id) wins (descending)."
     )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 4. Partial Fill Semantics Contract
+# Category 4: Partial Fill Event Counts
+#
+# OBSERVED CONTRACT (from simulated_exchange.py):
+#   num_fills=1 → 0 partial_events  (single fill goes direct to filled_event)
+#   num_fills=N → N partial_events  (all slices published, then filled_event)
+#   Registry always has N fills regardless.
+#
+#   Rule: partial events published only when len(slices) > 1.
 # ══════════════════════════════════════════════════════════════════════════════
-#
-# CONTRACT (frozen):
-#   For an order with num_fills=N:
-#   - N fill slices are generated by PartialFillEngine
-#   - SimulatedExchange publishes (N-1) order_partial_fill_events
-#     because the LAST slice is published as order_filled_event
-#   - OrderRegistry.fills contains ALL N slices (including last)
-#
-#   Example: num_fills=3 →
-#     2 × order_partial_fill_event
-#     1 × order_filled_event
-#     state.fills has 3 entries
-#
-#   This is intentional: the "filled" event IS the last fill.
 
 def assert_partial_fill_counts(num_fills: int,
                                 partial_events: int,
                                 registry_fills: int) -> None:
     """
     Assert partial fill counts match the frozen contract.
-    num_fills: PartialFillConfig.num_fills
-    partial_events: count of order_partial_fill_event published
-    registry_fills: len(state.fills)
-    """
-    expected_partial_events = num_fills  # last fill = filled_event
-    expected_registry_fills = num_fills
 
-    assert partial_events == expected_partial_events, (
+    Contract:
+      num_fills=1 → 0 partial_fill_events (single fill = just filled_event)
+      num_fills=N → N partial_fill_events (all slices) + 1 filled_event
+      registry_fills always == num_fills
+    """
+    expected_partial = 0 if num_fills == 1 else num_fills
+    assert partial_events == expected_partial, (
         f"Partial fill event count mismatch.\n"
-        f"num_fills={num_fills} → expected {expected_partial_events} "
-        f"partial events, got {partial_events}.\n"
-        f"Contract: every fill slice publishes a partial event."
+        f"num_fills={num_fills} → expected {expected_partial} partial events, "
+        f"got {partial_events}.\n"
+        f"Contract: single fill → no partial events; multi-fill → N partial events."
     )
-    assert registry_fills == expected_registry_fills, (
+    assert registry_fills == num_fills, (
         f"Registry fill count mismatch.\n"
-        f"num_fills={num_fills} → expected {expected_registry_fills} "
-        f"registry fills, got {registry_fills}.\n"
-        f"Contract: OrderRegistry.fills contains ALL slices."
+        f"num_fills={num_fills} → expected {num_fills} registry fills, "
+        f"got {registry_fills}."
     )

@@ -30,6 +30,11 @@ from strategies.base_strategy import BaseStrategy, StrategySignal
 from strategies.ema_cross import EmaCrossStrategy
 from contracts.enums import TradeDirection
 
+from tests.helpers import (
+    assert_aggregated_signal_id, assert_param_accepts_type,
+    assert_tiebreak_winner,
+)
+
 START = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 # ── Import Boundary Tests (AST-based) ─────────────────────────────────────────
@@ -223,18 +228,10 @@ class ConstantLongStrategy(BaseStrategy):
 
 
 def test_agent_type_hints_base_strategy():
-    """TradingAgent type-hints BaseStrategy — verified via annotations."""
-    import inspect
+    """TradingAgent strategy param accepts BaseStrategy — Python 3.10-3.13 safe."""
     from agents.trading_agent import TradingAgent
     from strategies.base_strategy import BaseStrategy
-
-    hints = inspect.get_annotations(TradingAgent.__init__, eval_str=True)
-    strategy_hint = hints.get("strategy")
-
-    if isinstance(strategy_hint, str):
-        assert "BaseStrategy" in strategy_hint
-    else:
-        assert strategy_hint == BaseStrategy or strategy_hint == BaseStrategy | None
+    assert_param_accepts_type(TradingAgent, "__init__", "strategy", BaseStrategy)
 
 
 @pytest.mark.asyncio
@@ -271,7 +268,10 @@ async def test_agent_works_with_any_base_strategy_implementation():
 
     assert len(received) == 1
     assert received[0].payload["signal"]["direction"]   == "LONG"
-    assert "aggregated" in received[0].payload["signal"]["strategy_id"]
+    assert_aggregated_signal_id(
+        received[0].payload["signal"]["strategy_id"],
+        "HIGHEST_CONFIDENCE",
+    )
 
 
 def test_all_abstract_methods_must_be_implemented():
