@@ -62,5 +62,14 @@ check "strategy_id assertions use helpers (no substring 'aggregated' in tests)" 
 check "type hint checks use assert_param_accepts_type (no brittle identity)" \
     "! grep -Prn 'strategy_hint is BaseStrategy$' tests/ --include='*.py'"
 
+
+echo "[9] Market Data checks"
+check "No exchange-specific code in contracts/market_data.py" \
+    "! grep -n 'binance\|bybit\|okx\|ftx\|kraken' contracts/market_data.py"
+check "No datetime.now() without tz in market_data/" \
+    "! grep -rn 'datetime.now()\|datetime.utcnow()' market_data/ --include='*.py'"
+check "WebSocketManager has no direct exchange imports" \
+    "! grep -n 'import.*binance\|import.*bybit\|import.*ccxt' market_data/websocket_manager.py"
+
 echo "--- Results: ${PASS} passed, ${FAIL} failed ---"
 [ "$FAIL" -eq 0 ] && echo "✅ Safe to release" || { echo "❌ Fix before release"; exit 1; }

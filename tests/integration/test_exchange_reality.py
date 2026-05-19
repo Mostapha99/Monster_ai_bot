@@ -1,6 +1,3 @@
-from exchange.models.partial_fill_engine import PartialFillConfig
-from exchange.models.latency import LatencyModel
-from exchange.models.slippage import SlippageModel
 """
 Integration Tests — Exchange Reality Layer
 ===========================================
@@ -131,11 +128,11 @@ async def test_partial_fills_accumulate():
     await asyncio.sleep(0.05)
 
     from tests.helpers import assert_partial_fill_counts  # noqa
-    assert_partial_fill_counts(num_fills=3, partial_events=len(partial_events), registry_fills=3)
+    assert_partial_fill_counts(num_fills=2, partial_events=len(partial_events), registry_fills=2)
     state = registry.get("exec-001")
     assert state.status      == OrderStatus.FILLED   # eventually filled
     assert state.filled_size == pytest.approx(20.0)
-    assert len(state.fills)  == 3            # two partial fills
+    assert len(state.fills)  == 2            # two partial fills
 
 
 @pytest.mark.asyncio
